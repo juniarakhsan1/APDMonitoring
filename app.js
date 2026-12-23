@@ -1,8 +1,8 @@
 /* 100% Client-Side Real-Time APD Monitoring & Face Recognition (Vercel Static) */
 (() => {
   // ---- Config ----
-  const IMGSZ = 416;
-  const CONF_TH = 0.50;
+  const IMGSZ = 640;
+  const CLASS_CONF_TH = [0.45, 0.45, 0.45, 0.35]; // person, helmet, vest, shoes (lebih sensitif utk sepatu kecil)
   const IOU_TH = 0.45;
   const INPUT_BUF = new Float32Array(3 * IMGSZ * IMGSZ);
   const FACE_DIST_TH = 0.55; // Euclidean distance threshold for 128-D face-api
@@ -155,11 +155,11 @@
     try {
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.simd = true;
-      modelStatusText.textContent = "Memuat model YOLOv8n (models/best.onnx, 416x416)...";
+      modelStatusText.textContent = "Memuat model YOLOv8n (models/best.onnx, 640x640)...";
       let activeEP = "WASM";
       if (navigator.gpu) {
         try {
-          ortSession = await ort.InferenceSession.create("models/best.onnx?v=3", {
+          ortSession = await ort.InferenceSession.create("models/best.onnx?v=4", {
             executionProviders: ["webgpu"],
             graphOptimizationLevel: "all",
           });
@@ -169,7 +169,7 @@
         }
       }
       if (!ortSession) {
-        ortSession = await ort.InferenceSession.create("models/best.onnx?v=3", {
+        ortSession = await ort.InferenceSession.create("models/best.onnx?v=4", {
           executionProviders: ["wasm"],
           graphOptimizationLevel: "all",
         });
@@ -183,7 +183,7 @@
       faceReady = true;
 
       modelStatusBar.classList.add("ready");
-      modelStatusText.textContent = `Model YOLOv8n ONNX (416x416, ${activeEP}) dan Face Recognition siap digunakan secara real-time di browser.`;
+      modelStatusText.textContent = `Model YOLOv8n ONNX (640x640, ${activeEP}) dan Face Recognition siap digunakan secara real-time di browser.`;
       modelReadyTag.textContent = `SIAP (${activeEP})`;
     } catch (err) {
       modelStatusText.textContent = "Gagal memuat model AI: " + err.message;
@@ -243,7 +243,7 @@
         const sc = output[(4 + c) * numBoxes + i];
         if (sc > bestScore) { bestScore = sc; bestC = c; }
       }
-      if (bestScore < CONF_TH) continue;
+      if (bestScore < CLASS_CONF_TH[bestC]) continue;
 
       const cx = output[0 * numBoxes + i];
       const cy = output[1 * numBoxes + i];
