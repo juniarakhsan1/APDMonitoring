@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoring Kepatuhan APD — PT PLN (Persero) UP3 Kota Sukabumi</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    .video-stage { position: relative; width: 100%; aspect-ratio: 4/3; background: #0B1922; border-radius: 10px; overflow: hidden; }
+    .video-stage video, .video-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .video-stage canvas { pointer-events: none; z-index: 2; }
+    .standby-overlay { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(11, 25, 34, 0.92); color: #E2E8F0; text-align: center; padding: 24px; }
+    .standby-overlay.hidden { display: none; }
+    .cam-hud-top { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 3; display: flex; justify-content: space-between; pointer-events: none; }
+    .hud-pill { background: rgba(15, 23, 42, 0.78); color: #F8FAFC; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; backdrop-filter: blur(4px); }
+    .hud-pill.live { color: #FCA5A5; }
+    .modal.hidden { display: none !important; }
+    .emp-io-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .model-bar { background: #EFF6FF; border: 1px solid #BFDBFE; color: #1E3A8A; padding: 8px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+    .model-bar.ready { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
+  </style>
+  <!-- Client-side AI & Excel libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">⚡</div>
+      <div>
+        <h1>Monitoring Kepatuhan APD <span class="tag-hmi">K3 HMI</span></h1>
+        <p>PT PLN (Persero) UP3 Kota Sukabumi &middot; YOLOv8n ONNX + Face Recognition</p>
+      </div>
+    </div>
+    <div class="controls">
+      <span id="statusBadge" class="pill pill-standby">&bull; STANDBY</span>
+      <div class="mode-switch" title="Pilih cakupan area pemantauan">
+        <button id="btnModeArea" class="mode-btn active" type="button">Area Kerja</button>
+        <button id="btnModeReg" class="mode-btn" type="button">Hanya Terdaftar</button>
+      </div>
+      <button id="btnManageEmp" class="btn btn-outline" type="button">Wajah <span id="empCountBadge">0</span></button>
+      <button id="btnAudioToggle" class="btn btn-outline" type="button">Audio ON</button>
+      <button id="btnAudioTest" class="btn btn-outline" type="button">Uji Suara</button>
+      <span id="fpsBadge" class="pill pill-fps">0.0 FPS</span>
+      <span id="clockBadge" class="pill pill-clock">--:--:--</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="modelStatusBar" class="model-bar">
+      <span id="modelStatusText">Memuat model YOLOv8n (best.onnx) dan Face Recognition di browser...</span>
+      <span id="modelReadyTag">Loading...</span>
+    </div>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">TOTAL TERDETEKSI</div>
+        <div id="kpiTotal" class="kpi-value">0</div>
+        <div class="kpi-sub">Individu di area pantau</div>
+      </div>
+      <div class="kpi-card kpi-ok">
+        <div class="kpi-label">PATUH APD</div>
+        <div id="kpiCompliant" class="kpi-value">0</div>
+        <div class="kpi-sub">Helm, rompi, sepatu lengkap</div>
+      </div>
+      <div class="kpi-card kpi-danger">
+        <div class="kpi-label">TIDAK PATUH</div>
+        <div id="kpiNonCompliant" class="kpi-value">0</div>
+        <div class="kpi-sub">Peringatan visual &amp; audio</div>
+      </div>
+      <div class="kpi-card kpi-warn">
+        <div class="kpi-label">BELUM VERIFIKASI</div>
+        <div id="kpiUnverified" class="kpi-value">0</div>
+        <div class="kpi-sub">Objek terpotong frame</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">LOG PELANGGARAN</div>
+        <div id="kpiLogs" class="kpi-value">0</div>
+        <div class="kpi-sub">Riwayat tersimpan</div>
+      </div>
+    </section>
+
+    <section class="workspace-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <div><span class="cam-tag">CAM-01</span> <strong>Area Kerja Utama</strong></div>
+          <button id="btnCamToggle" class="btn btn-primary" type="button">Nyalakan Kamera</button>
+        </div>
+        <div class="video-stage">
+          <video id="camVideo" autoplay playsinline muted></video>
+          <canvas id="camOverlay"></canvas>
+          <div class="cam-hud-top">
+            <span id="livePill" class="hud-pill live" style="display:none;">&bull; LIVE</span>
+            <span id="latPill" class="hud-pill" style="display:none;">0 ms</span>
+          </div>
+          <div id="standbyOverlay" class="standby-overlay">
+            <div style="font-size:32px;">📷</div>
+            <h3>Kamera Nonaktif</h3>
+            <p style="max-width:360px;font-size:13px;color:#94A3B8;">Klik tombol di bawah untuk memberi izin akses kamera dan memulai pemantauan YOLOv8n ONNX + Face Recognition langsung di browser.</p>
+            <button id="btnCamOverlayStart" class="btn btn-primary" type="button">Nyalakan Kamera &amp; Izinkan Akses</button>
+          </div>
+        </div>
+        <div class="panel-foot">
+          <span id="camStatusText">Kamera nonaktif. Klik 'Nyalakan Kamera' untuk memulai pemantauan.</span>
+          <span>640&times;480 ONNX Web &middot; Conf &ge; 0.50</span>
+        </div>
+      </div>
+
+      <div class="side-stack">
+        <div id="alertBanner" class="alert-banner standby">
+          <strong id="alertTitle">Sistem Standby</strong>
+          <p id="alertDesc">Kamera nonaktif. Nyalakan kamera untuk memulai pemantauan kepatuhan APD.</p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <strong>Status Kepatuhan Individu</strong>
+            <span id="personCountPill" class="pill">0 orang</span>
+          </div>
+          <div id="personList" class="person-list">
+            <p class="muted-empty">Belum ada karyawan terdeteksi di area pantau.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:18px;">
+      <div class="panel-head" style="flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Riwayat Pelanggaran APD</strong>
+          <div style="font-size:12px;color:#64748B;">Catatan otomatis kejadian ketidakpatuhan beserta foto bukti untuk evaluasi K3.</div>
+        </div>
+        <div class="log-actions">
+          <input id="logSearch" type="text" class="input-search" placeholder="Cari nama atau ID..." />
+          <div class="filter-group">
+            <button class="filter-btn active" data-filter="all" type="button">Semua</button>
+            <button class="filter-btn" data-filter="helm" type="button">Helm</button>
+            <button class="filter-btn" data-filter="rompi" type="button">Rompi</button>
+            <button class="filter-btn" data-filter="sepatu" type="button">Sepatu</button>
+          </div>
+          <button id="btnExportExcel" class="btn btn-outline" type="button">Ekspor Excel (.xlsx)</button>
+          <button id="btnResetLogs" class="btn btn-danger-outline" type="button">Reset Log</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="log-table">
+          <thead>
+            <tr>
+              <th>WAKTU KEJADIAN</th>
+              <th>ID KARYAWAN</th>
+              <th>NAMA</th>
+              <th>PELANGGARAN APD</th>
+              <th>BUKTI</th>
+            </tr>
+          </thead>
+          <tbody id="logTableBody">
+            <tr><td colspan="5" class="muted-empty">Belum ada pelanggaran tercatat.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Kelola Karyawan & Suara -->
+  <div id="empModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>Kelola Karyawan &amp; Suara Peringatan</h3>
+          <p style="font-size:12px;color:#64748B;">Tambahkan ID, Nama, dan 3&ndash;10 foto wajah tanpa melatih ulang YOLOv8n.</p>
+        </div>
+        <button id="btnCloseEmpModal" class="btn btn-outline" type="button">&times; Tutup</button>
+      </div>
+      <div class="modal-section">
+        <label><strong>Suara Peringatan Bahasa Indonesia</strong></label>
+        <div style="display:flex;gap:8px;margin-top:6px;">
+          <select id="voiceSelect" class="input-field" style="flex:1;"></select>
+          <button id="btnModalTestVoice" class="btn btn-outline" type="button">Tes Suara</button>
+        </div>
+      </div>
+      <form id="empForm" class="modal-section">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div>
+            <label>ID Karyawan</label>
+            <input id="empIdInput" class="input-field" placeholder="Contoh: EMP001" required />
+          </div>
+          <div>
+            <label>Nama Karyawan</label>
+            <input id="empNameInput" class="input-field" placeholder="Contoh: Akhsan" required />
+          </div>
+        </div>
+        <div style="margin-top:10px;">
+          <label>Foto Wajah (JPG/PNG, bisa pilih banyak sekaligus)</label>
+          <input id="empPhotosInput" type="file" accept="image/*" multiple required class="input-field" />
+        </div>
+        <div id="empFormMsg" style="margin-top:8px;font-size:13px;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;flex-wrap:wrap;gap:8px;">
+          <div class="emp-io-bar">
+            <button id="btnExportEmp" class="btn btn-outline" type="button">Ekspor Wajah (.json)</button>
+            <button id="btnImportEmp" class="btn btn-outline" type="button">Impor Wajah (.json)</button>
+            <input id="importEmpFile" type="file" accept="application/json" style="display:none;" />
+          </div>
+          <button type="submit" class="btn btn-primary">Simpan &amp; Daftarkan Wajah</button>
+        </div>
+      </form>
+      <div class="modal-section">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong>Karyawan Terdaftar</strong>
+          <span id="modalEmpCount" class="pill">0 orang</span>
+        </div>
+        <div id="empListContainer" class="emp-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Foto Bukti -->
+  <div id="snapModal" class="modal hidden">
+    <div class="modal-card" style="max-width:680px;">
+      <div class="modal-head">
+        <strong id="snapModalTitle">Foto Bukti Pelanggaran</strong>
+        <button id="btnCloseSnapModal" class="btn btn-outline" type="button">&times; Tutup</button>
+      </div>
+      <img id="snapModalImg" alt="Foto bukti pelanggaran" style="width:100%;border-radius:8px;margin-top:10px;" />
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
