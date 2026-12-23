@@ -411,15 +411,26 @@
   }
 
   // ---- Drawing & Snapshot ----
+  // Gaya bounding box mengikuti Ultralytics YOLO (garis tipis proporsional + label kecil di atas box)
   function drawBox(ctx2d, x1, y1, x2, y2, color, label) {
-    ctx2d.strokeStyle = color; ctx2d.lineWidth = 2.5;
+    const W = ctx2d.canvas.width, H = ctx2d.canvas.height;
+    const lw = Math.max(Math.round(((W + H) / 2) * 0.003), 1.5);
+    ctx2d.strokeStyle = color;
+    ctx2d.lineWidth = lw;
     ctx2d.strokeRect(x1, y1, x2 - x1, y2 - y1);
     if (label) {
-      ctx2d.font = "bold 13px sans-serif";
-      const tw = ctx2d.measureText(label).width + 10;
-      const ly = Math.max(20, y1);
-      ctx2d.fillStyle = color; ctx2d.fillRect(x1, ly - 20, tw, 20);
-      ctx2d.fillStyle = "#FFFFFF"; ctx2d.fillText(label, x1 + 5, ly - 5);
+      const fs = Math.max(10, Math.round(lw * 5));
+      ctx2d.font = `${fs}px Arial, sans-serif`;
+      const padX = 3, padY = 2;
+      const tw = ctx2d.measureText(label).width + padX * 2;
+      const th = fs + padY * 2;
+      const outside = y1 - th >= 0;
+      const ty = outside ? y1 - th : y1;
+      ctx2d.fillStyle = color;
+      ctx2d.fillRect(x1 - lw / 2, ty, tw, th);
+      ctx2d.fillStyle = "#FFFFFF";
+      ctx2d.textBaseline = "top";
+      ctx2d.fillText(label, x1 + padX - lw / 2, ty + padY);
     }
   }
 
@@ -428,9 +439,10 @@
       overlay.width = vw; overlay.height = vh;
     }
     octx.clearRect(0, 0, vw, vh);
-    dets.safety_helmet.forEach((b) => drawBox(octx, ...b.bbox, "#EAB308", `Helm ${Math.round(b.conf * 100)}%`));
-    dets.safety_vest.forEach((b) => drawBox(octx, ...b.bbox, "#F59E0B", `Rompi ${Math.round(b.conf * 100)}%`));
-    dets.safety_shoes.forEach((b) => drawBox(octx, ...b.bbox, "#EC4899", `Sepatu ${Math.round(b.conf * 100)}%`));
+    // Palet warna default Ultralytics YOLO
+    dets.safety_helmet.forEach((b) => drawBox(octx, ...b.bbox, "#FF701F", `helm ${b.conf.toFixed(2)}`));
+    dets.safety_vest.forEach((b) => drawBox(octx, ...b.bbox, "#FFB21D", `rompi ${b.conf.toFixed(2)}`));
+    dets.safety_shoes.forEach((b) => drawBox(octx, ...b.bbox, "#CB38FF", `sepatu ${b.conf.toFixed(2)}`));
     persons.forEach((p) => {
       let color = "#0EA5E9", tag = "MENGANALISIS";
       if (p.status === "PATUH") { color = "#16A34A"; tag = "PATUH APD"; }
