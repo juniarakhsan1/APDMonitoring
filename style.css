@@ -133,7 +133,7 @@ body {
 .kpi-sub { font-size: 12px; color: var(--text-muted); }
 
 /* ---- Main Workspace ---- */
-.workspace-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; align-items: start; }
+.workspace-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; align-items: stretch; }
 
 .panel {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
@@ -181,11 +181,12 @@ body {
 .standby-overlay.hidden { display: none; }
 
 /* ---- Side Stack: Alert Banner & Person Cards ---- */
-.side-stack { display: flex; flex-direction: column; gap: 14px; }
+.side-stack { display: flex; flex-direction: column; gap: 14px; min-height: 0; height: 100%; }
+.side-stack > .panel { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
 
 .alert-banner {
   border-radius: var(--radius); padding: 14px 16px; border: 1.5px solid var(--border);
-  background: var(--surface); box-shadow: var(--shadow);
+  background: var(--surface); box-shadow: var(--shadow); flex-shrink: 0;
 }
 .alert-banner strong { display: block; font-size: 14px; margin-bottom: 4px; }
 .alert-banner p { font-size: 13px; color: var(--text-muted); }
@@ -196,7 +197,7 @@ body {
 .alert-banner.warn { background: var(--warn-bg); border-color: var(--warn-border); }
 .alert-banner.warn strong { color: var(--warn); }
 
-.person-list { padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+.person-list { padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; flex: 1 1 0; min-height: 220px; max-height: 540px; overflow-y: auto; }
 .person-card {
   border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface-soft);
 }
