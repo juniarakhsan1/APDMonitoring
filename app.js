@@ -1,9 +1,10 @@
 /* 100% Client-Side Real-Time APD Monitoring & Face Recognition (Vercel Static) */
 (() => {
   // ---- Config ----
-  const IMGSZ = 640;
+  const IMGSZ = 416;
   const CONF_TH = 0.50;
   const IOU_TH = 0.45;
+  const INPUT_BUF = new Float32Array(3 * IMGSZ * IMGSZ);
   const FACE_DIST_TH = 0.55; // Euclidean distance threshold for 128-D face-api
   const CONFIRM_FRAMES = 5;
   const MIN_ANALYSIS_MS = 1500;
@@ -154,8 +155,26 @@
     try {
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.simd = true;
-      modelStatusText.textContent = "Memuat model YOLOv8n (models/best.onnx)...";
-      ortSession = await ort.InferenceSession.create("models/best.onnx", { executionProviders: ["wasm"] });
+      modelStatusText.textContent = "Memuat model YOLOv8n (models/best.onnx, 416x416)...";
+      let activeEP = "WASM";
+      if (navigator.gpu) {
+        try {
+          ortSession = await ort.InferenceSession.create("models/best.onnx?v=3", {
+            executionProviders: ["webgpu"],
+            graphOptimizationLevel: "all",
+          });
+          activeEP = "WebGPU";
+        } catch (gpuErr) {
+          console.warn("WebGPU tidak tersedia, fallback ke WASM:", gpuErr);
+        }
+      }
+      if (!ortSession) {
+        ortSession = await ort.InferenceSession.create("models/best.onnx?v=3", {
+          executionProviders: ["wasm"],
+          graphOptimizationLevel: "all",
+        });
+        activeEP = "WASM";
+      }
 
       modelStatusText.textContent = "Memuat model Face Recognition (models/faceapi/)...";
       await faceapi.nets.tinyFaceDetector.loadFromUri("models/faceapi");
@@ -164,8 +183,8 @@
       faceReady = true;
 
       modelStatusBar.classList.add("ready");
-      modelStatusText.textContent = "Model YOLOv8n ONNX (11,7 MB) dan Face Recognition siap digunakan secara real-time di browser.";
-      modelReadyTag.textContent = "SIAP";
+      modelStatusText.textContent = `Model YOLOv8n ONNX (416x416, ${activeEP}) dan Face Recognition siap digunakan secara real-time di browser.`;
+      modelReadyTag.textContent = `SIAP (${activeEP})`;
     } catch (err) {
       modelStatusText.textContent = "Gagal memuat model AI: " + err.message;
       modelReadyTag.textContent = "ERROR";
@@ -204,18 +223,18 @@
 
     const imgData = ictx.getImageData(0, 0, IMGSZ, IMGSZ).data;
     const plane = IMGSZ * IMGSZ;
-    const input = new Float32Array(3 * plane);
     for (let i = 0; i < plane; i++) {
-      input[i] = imgData[i * 4] / 255.0;
-      input[plane + i] = imgData[i * 4 + 1] / 255.0;
-      input[2 * plane + i] = imgData[i * 4 + 2] / 255.0;
+      INPUT_BUF[i] = imgData[i * 4] / 255.0;
+      INPUT_BUF[plane + i] = imgData[i * 4 + 1] / 255.0;
+      INPUT_BUF[2 * plane + i] = imgData[i * 4 + 2] / 255.0;
     }
 
-    const tensor = new ort.Tensor("float32", input, [1, 3, IMGSZ, IMGSZ]);
+    const tensor = new ort.Tensor("float32", INPUT_BUF, [1, 3, IMGSZ, IMGSZ]);
     const inputName = ortSession.inputNames[0];
     const results = await ortSession.run({ [inputName]: tensor });
-    const output = results[ortSession.outputNames[0]].data; // (1, 8, 8400)
-    const numBoxes = 8400;
+    const outTensor = results[ortSession.outputNames[0]];
+    const output = outTensor.data; // (1, 8, numBoxes)
+    const numBoxes = outTensor.dims[2];
 
     const perClass = { person: [], safety_helmet: [], safety_vest: [], safety_shoes: [] };
     for (let i = 0; i < numBoxes; i++) {

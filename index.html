@@ -20,7 +20,7 @@
     .model-bar.ready { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
   </style>
   <!-- Client-side AI & Excel libraries -->
-  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.all.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 </head>
@@ -103,7 +103,7 @@
         </div>
         <div class="panel-foot">
           <span id="camStatusText">Kamera nonaktif. Klik 'Nyalakan Kamera' untuk memulai pemantauan.</span>
-          <span>640&times;480 ONNX Web &middot; Conf &ge; 0.50</span>
+          <span>416&times;416 ONNX WebGPU/WASM &middot; Conf &ge; 0.50</span>
         </div>
       </div>
 
@@ -225,6 +225,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
